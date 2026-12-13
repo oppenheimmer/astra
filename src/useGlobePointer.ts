@@ -3,8 +3,10 @@ import { dragCamera, zoomCamera, type GlobeCamera } from "./globe";
 import type { SkyObject } from "./types";
 import { useDoubleTap } from "./useDoubleTap";
 
-/** A deep-space craft as drawn: hover shows it, but it is not a selectable sky object. */
+/** A deep-space craft as drawn: hover shows it and search finds it, but it is not a selectable sky object. */
 export interface CraftHit {
+  /** Horizons ID. */
+  id: string;
   name: string;
   region: string;
   /** Kilometres from Earth's centre. */
@@ -170,7 +172,8 @@ export function useGlobePointer(
       if (doubleTap.tap(object.id, pos)) p.onDoubleSelect?.(object);
     } else {
       doubleTap.reset();
-      p.clear?.();
+      // A click on a craft keeps it: only empty space lets go.
+      if (!hitCraft(hits.current, pos.x, pos.y, tolerance(e))) p.clear?.();
     }
   };
   const pointerCancel = () => {

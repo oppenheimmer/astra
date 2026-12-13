@@ -1,6 +1,6 @@
 import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import DeferredPanel from "./DeferredPanel";
-import type { Layers, SkyObject, Star, View } from "./types";
+import type { DeepSpaceCraft, Layers, SkyObject, Star, View } from "./types";
 import {
   createSky,
   horizontalToEquatorial,
@@ -12,6 +12,7 @@ import {
 import { clamp, compass, personalView, wrap } from "./projection";
 import SkyMap from "./SkyMap";
 import { beneath, EARTH_RADIUS_KM, homeCamera, wrapLongitude, zoomCamera, type GlobeCamera } from "./globe";
+import { craftCamera, craftPosition, distanceLabel, earthFixedAt } from "./deep-space";
 import type { Theme } from "./theme";
 import { isMonospaceFont, MONOSPACE_FONTS } from "./fonts";
 import { localDateTime, localDay, timeZoneAt, zoneLabel } from "./local-time";
@@ -28,6 +29,7 @@ import { horizonAltitude } from "./terrain";
 import { LayerSymbol, layerLabels, SectionTitle, signature, type LayerKey } from "./ui";
 import { useCatalogue } from "./useCatalogue";
 import { useCatalogueView } from "./useCatalogueView";
+import { useDeepSpace } from "./useDeepSpace";
 import { useDeepStars } from "./useDeepStars";
 import { useDialogFocus } from "./useDialogFocus";
 import { useGaiaOverview } from "./useGaiaOverview";
@@ -59,6 +61,11 @@ type MobilePanel = "sky" | "controls" | "object";
 
 /** Leaving the all-sky projection starts from a level, unrolled horizon view. */
 const fromAllSky = (v: View) => (v.mode === "allsky" ? { az: 180, alt: 90, roll: 0 } : {});
+
+/** A search match: a sky object, or a deep-space craft with its position now, if Horizons has one. */
+type Result =
+  | { object: SkyObject; craft?: undefined }
+  | { craft: DeepSpaceCraft; position: [number, number, number] | null; object?: undefined };
 
 export default function App() {
   const [controlPanel, setControlPanel] = useState<ControlPanel>("sky");
@@ -98,6 +105,8 @@ export default function App() {
     [pinnedStar, setPinnedStar] = useState<Star | null>(null),
     [query, setQuery] = useState(""),
     [searchOpen, setSearchOpen] = useState(false),
+    // A deep-space craft found by search, marked on the globe; it is not a sky object, so it is not `selectedId`.
+    [craftId, setCraftId] = useState<string | null>(null),
     [highlight, setHighlight] = useState(true),
     [highlightLimit, setHighlightLimit] = useState(30),
     [about, setAbout] = useState(false);
@@ -204,6 +213,7 @@ export default function App() {
     escape: () => {
       setAiming(false);
       setSearchOpen(false);
+      setCraftId(null);
       if (globe && selected?.satellite) clearSelection();
     },
   });
@@ -245,6 +255,7 @@ export default function App() {
   function clearSelection() {
     setSelectedId(null);
     setPinnedStar(null);
+    setCraftId(null);
   }
   /** Turn the globe to put a satellite in the middle, at the current zoom. */
   function centreGlobe(o: SkyObject) {
@@ -254,6 +265,7 @@ export default function App() {
   function select(o: SkyObject, center = false, showDetails = true) {
     setPinnedStar(o.star?.source === "Gaia DR3" ? o.star : null);
     setSelectedId(o.id);
+    setCraftId(null);
     setQuery("");
     setSearchOpen(false);
     if (showDetails) setMobilePanel("object");
@@ -264,6 +276,22 @@ export default function App() {
       centreView(o, 85, 20);
       if (o.alt < 0) setToast(`${o.name} is below your horizon at this time.`);
     }
+  }
+  /** A craft is only on the globe: turn it to see the craft side-on, far enough out to take it in. */
+  function findCraft(craft: DeepSpaceCraft, position: [number, number, number] | null) {
+    setQuery("");
+    setSearchOpen(false);
+    if (!position || !sky) return setToast(`JPL Horizons has no position for ${craft.name} at this time.`);
+    // A selected satellite would take the globe to itself and hide the craft.
+    if (selected?.satellite) clearSelection();
+    setCraftId(craft.id);
+    setGlobe(true);
+    setGlobeCamera((camera) => craftCamera(camera, earthFixedAt(sky.time)(position)));
+    setMobilePanel("sky");
+  }
+  function choose(result: Result) {
+    if (result.craft) findCraft(result.craft, result.position);
+    else select(result.object, true);
   }
   function aim(az: number, alt: number) {
     if (alt < 0) {
@@ -310,21 +338,35 @@ export default function App() {
       });
     return c;
   }, [sky, starMagnitude]);
-  const results = useMemo(() => {
+  // Search finds the deep-space craft too, so their positions load once it is opened.
+  const deepSpace = useDeepSpace(globe || searchOpen);
+  const results = useMemo((): Result[] => {
     if (!sky || !query.trim()) return [];
     const norm = (s: string) => s.toLowerCase().replace(/\s/g, "");
     const q = norm(query);
-    const rank = (o: SkyObject) => {
-      const names = [o.name, o.id, o.catalogue || "", o.star?.hip ? "HIP " + o.star.hip : ""].map(norm);
-      return names.some((n) => n === q) ? 100 : names.some((n) => n.startsWith(q)) ? 80 : names.some((n) => n.includes(q)) ? 20 : 0;
+    const rank = (names: string[]) => {
+      const n = names.map(norm);
+      return n.some((x) => x === q) ? 100 : n.some((x) => x.startsWith(q)) ? 80 : n.some((x) => x.includes(q)) ? 20 : 0;
     };
-    return sky.objects
-      .map((o) => ({ o, score: rank(o) }))
+    const data = deepSpace.data;
+    // Craft have no magnitude; at an equal score they follow the sky objects.
+    return [
+      ...sky.objects.map((o) => ({
+        result: { object: o } as Result,
+        score: rank([o.name, o.id, o.catalogue || "", o.star?.hip ? "HIP " + o.star.hip : ""]),
+        mag: o.mag,
+      })),
+      ...(data?.craft ?? []).map((craft, i) => ({
+        result: { craft, position: craftPosition(data!, i, sky.time.getTime()) } as Result,
+        score: rank([craft.name, craft.id]),
+        mag: Infinity,
+      })),
+    ]
       .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score || a.o.mag - b.o.mag)
+      .sort((a, b) => b.score - a.score || (a.mag === b.mag ? 0 : a.mag < b.mag ? -1 : 1))
       .slice(0, 12)
-      .map((x) => x.o);
-  }, [sky, query]);
+      .map((x) => x.result);
+  }, [sky, query, deepSpace.data]);
   const satelliteHidden = satelliteData && !sky?.objects.some((o) => o.kind === "satellite");
   const hemisphere = (value: number, positive: string, negative: string) => (value >= 0 ? positive : negative);
 
@@ -637,7 +679,7 @@ export default function App() {
               }}
               onFocus={() => setSearchOpen(true)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && results[0]) select(results[0], true);
+                if (e.key === "Enter" && results[0]) choose(results[0]);
                 if (e.key === "Escape") setSearchOpen(false);
               }}
             />
@@ -645,14 +687,24 @@ export default function App() {
             {searchOpen && query && (
               <div className="search-results">
                 {results.length ? (
-                  results.map((o) => (
-                    <button key={o.id} onClick={() => select(o, true)}>
-                      <span>
-                        {signature(o.kind, o.body)} {o.name} {o.catalogue && o.name !== o.catalogue ? `/ ${o.catalogue}` : ""}
-                      </span>
-                      <small>{o.alt >= 0 ? `${Math.round(o.alt)}° UP` : "BELOW HORIZON"}</small>
-                    </button>
-                  ))
+                  results.map((r) =>
+                    r.craft ? (
+                      <button key={`craft:${r.craft.id}`} onClick={() => choose(r)}>
+                        <span>
+                          ◎ {r.craft.name} {r.craft.region ? `/ SUN–EARTH ${r.craft.region}` : "/ DEEP SPACE"}
+                        </span>
+                        <small>{r.position ? distanceLabel(Math.hypot(...r.position)) : "NO POSITION NOW"}</small>
+                      </button>
+                    ) : (
+                      <button key={r.object.id} onClick={() => choose(r)}>
+                        <span>
+                          {signature(r.object.kind, r.object.body)} {r.object.name}{" "}
+                          {r.object.catalogue && r.object.name !== r.object.catalogue ? `/ ${r.object.catalogue}` : ""}
+                        </span>
+                        <small>{r.object.alt >= 0 ? `${Math.round(r.object.alt)}° UP` : "BELOW HORIZON"}</small>
+                      </button>
+                    ),
+                  )
                 ) : (
                   <p>No match in this catalogue.</p>
                 )}
@@ -679,6 +731,8 @@ export default function App() {
                 onClear={clearSelection}
                 telescope={tel}
                 aim={aiming ? aimAtSatellite : undefined}
+                deep={deepSpace}
+                craft={craftId}
               />
               </DeferredPanel>
             ) : sky ? (

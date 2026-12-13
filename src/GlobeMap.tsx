@@ -21,14 +21,22 @@ import {
   type GlobeFrame,
   type OrbitClass,
 } from "./globe";
-import { fetchDeepSpace } from "./api";
-import { AU_KM, craftPosition, earthFixedAt, moonOrbit, moonPosition, NEAR_SPACE_KM, sunPosition } from "./deep-space";
+import {
+  craftPosition,
+  distanceLabel,
+  earthFixedAt,
+  moonOrbit,
+  moonPosition,
+  NEAR_SPACE_KM,
+  sunPosition,
+} from "./deep-space";
 import { globeCoastlines } from "./globe-coastlines";
 import { clamp } from "./projection";
 import { isDocumentedMission } from "./satellite-info";
 import { equatorialToHorizontal } from "./sky";
 import { deepSpaceSymbol, globePalette, satelliteSymbols, skyPalette, type SatelliteShape, type Theme } from "./theme";
-import type { DeepSpaceData, Layers, Satellite, Sky, SkyObject, Telescope } from "./types";
+import type { Layers, Satellite, Sky, SkyObject, Telescope } from "./types";
+import type { DeepSpace } from "./useDeepSpace";
 import { useGlobePointer, type CraftHit, type GlobeHits } from "./useGlobePointer";
 
 interface Props {
@@ -50,6 +58,10 @@ interface Props {
   telescope: Telescope;
   /** A second click or tap on the same satellite in quick succession. */
   onDoubleSelect?: (o: SkyObject) => void;
+  /** Spacecraft beyond Earth orbit, from JPL Horizons. */
+  deep: DeepSpace;
+  /** The Horizons ID of a craft found by search, marked until the selection is cleared. */
+  craft: string | null;
   /** Set while placing a telescope target: a click picks the satellite, or null for empty space. */
   aim?: (o: SkyObject | null) => void;
 }
@@ -92,40 +104,6 @@ function addSymbol(c: CanvasRenderingContext2D, shape: SatelliteShape, x: number
 
 /** Shapes drawn as outlines rather than fills. */
 const STROKED: ReadonlySet<SatelliteShape> = new Set(["ring", "cross", "plus", "box", "target"]);
-
-/** Distance from Earth, in kilometres near the planet and astronomical units far from it. */
-const distanceLabel = (km: number) =>
-  km < 1e7 ? `${(km / 1e6).toFixed(2)} MILLION KM` : `${(km / AU_KM).toFixed(km < 10 * AU_KM ? 2 : 1)} AU`;
-
-/** Horizons positions, fetched once per page and shared by every globe mounted after. */
-let deepSpaceCache: DeepSpaceData | null = null;
-const DEEP_SPACE_REFRESH_MS = 6 * 3600000;
-function useDeepSpace(enabled: boolean) {
-  const [data, setData] = useState(deepSpaceCache);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    const load = () =>
-      fetchDeepSpace(controller.signal)
-        .then((value) => {
-          deepSpaceCache = value;
-          setData(value);
-          setError("");
-        })
-        .catch((reason) => {
-          if (!controller.signal.aborted)
-            setError(reason instanceof Error ? reason.message : "Deep-space positions unavailable.");
-        });
-    if (!deepSpaceCache || Date.now() - Date.parse(deepSpaceCache.fetchedAt) > DEEP_SPACE_REFRESH_MS) void load();
-    const timer = setInterval(load, DEEP_SPACE_REFRESH_MS);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [enabled]);
-  return { data, error };
-}
 
 /** The station symbol's square brackets, as on the sky chart. */
 function addBrackets(c: CanvasRenderingContext2D, x: number, y: number, n: number) {
@@ -266,7 +244,11 @@ export default function GlobeMap(p: Props) {
   const [hidden, setHidden] = useState<ReadonlySet<OrbitClass>>(new Set());
   // Spacecraft beyond Earth orbit are on by default; zooming out brings them into view.
   const [deepSpace, setDeepSpace] = useState(true);
-  const deep = useDeepSpace(deepSpace);
+  const deep = p.deep;
+  // A craft found by search is shown even if the layer was switched off.
+  useEffect(() => {
+    if (p.craft) setDeepSpace(true);
+  }, [p.craft]);
   const hits = useRef<GlobeHits | null>(null);
   const orbitCache = useRef(new Map<string, Orbit>());
   const moonCache = useRef<{ hour: number; path: [number, number, number][] } | null>(null);
@@ -290,8 +272,8 @@ export default function GlobeMap(p: Props) {
     useGlobePointer(
       {
         camera: p.camera, setCamera: p.setCamera, radius: frame.radius, height: size.h, select: p.select,
-        // In focus, a click on empty space lets go of the satellite.
-        clear: focus ? p.onClear : undefined,
+        // In focus, a click on empty space lets go of the satellite; so it does of a craft found by search.
+        clear: focus || p.craft ? p.onClear : undefined,
         onDoubleSelect: p.onDoubleSelect,
         aim: p.aim,
       },
@@ -469,7 +451,7 @@ export default function GlobeMap(p: Props) {
     // farther craft and the Sun as direction markers at the chart's edge.
     const fieldKm = (2 * EARTH_RADIUS_KM) / p.camera.zoom;
     const craftHits: CraftHit[] = [];
-    const deepLabels: { label: string; x: number; y: number }[] = [];
+    const deepLabels: { label: string; x: number; y: number; selected?: boolean }[] = [];
     const edges: { label: string; x: number; y: number; dx: number; dy: number; craft?: CraftHit }[] = [];
     const toScreen = ([x, y, z]: [number, number, number]) =>
       projectGlobe(f, x / EARTH_RADIUS_KM, y / EARTH_RADIUS_KM, z / EARTH_RADIUS_KM);
@@ -525,14 +507,18 @@ export default function GlobeMap(p: Props) {
           const q = toScreen(fixed);
           if (q.hidden || !onCanvas(q)) return;
           addSymbol(c, deepSpaceSymbol.shape, q.x, q.y, s);
-          craftHits.push({ name: craft.name, region: craft.region, distance, x: q.x, y: q.y });
-          deepLabels.push({ label: craft.name, x: q.x, y: q.y });
+          craftHits.push({ id: craft.id, name: craft.name, region: craft.region, distance, x: q.x, y: q.y });
+          deepLabels.push({ label: craft.name, x: q.x, y: q.y, selected: craft.id === p.craft });
         } else if (fieldKm > 400000) {
           const edge = edgePoint(fixed);
-          const hit = { name: craft.name, region: craft.region, distance, x: edge.x, y: edge.y };
+          const hit = { id: craft.id, name: craft.name, region: craft.region, distance, x: edge.x, y: edge.y };
           edges.push({ label: `${craft.name} · ${distanceLabel(distance)}`, ...edge, craft: hit });
         }
       });
+      // A craft found by search claims its label's place before the others.
+      deepLabels.sort((a, b) => Number(!!b.selected) - Number(!!a.selected));
+      const found = edges.findIndex((edge) => edge.craft?.id === p.craft);
+      if (found > 0) edges.unshift(...edges.splice(found, 1));
       c.strokeStyle = inks.halo;
       c.lineWidth = 3.2;
       c.stroke();
@@ -583,6 +569,9 @@ export default function GlobeMap(p: Props) {
       if (origin && r.width && r.height)
         obstacles.push({ x: r.left - origin.left - 4, y: r.top - origin.top - 4, w: r.width + 8, h: r.height + 8 });
     }
+    // A craft found by search keeps its brackets clear of the edge labels.
+    const markedCraft = deepLabels.find((label) => label.selected);
+    if (markedCraft) obstacles.push({ x: markedCraft.x - 15, y: markedCraft.y - 15, w: 30, h: 30 });
     const overlaps = (x: number, y: number, w: number, h: number, list: typeof boxes) =>
       list.some((b) => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y);
     c.font = `11px ${p.fontFamily}`;
@@ -618,7 +607,7 @@ export default function GlobeMap(p: Props) {
       boxes.push({ x: x - 3, y: y - 8, w: width, h: 16 });
       c.fillStyle = colors.label;
       c.fillRect(x - 3, y - 8, width, 16);
-      c.fillStyle = colors.muted;
+      c.fillStyle = edge.craft && edge.craft.id === p.craft ? colors.ink : colors.muted;
       c.fillText(edge.label, x, y);
     }
     c.font = `12px ${p.fontFamily}`;
@@ -630,7 +619,8 @@ export default function GlobeMap(p: Props) {
     // Out at the Lagrange points the observer is a pixel inside the planet; a label there would only cover it.
     if (here.depth >= 0 && f.radius >= 40)
       candidates.push({ label: p.sky.site.name.toUpperCase(), x: here.x, y: here.y, selected: false, site: true });
-    for (const label of deepLabels) candidates.push({ ...label, selected: false });
+    // A craft found by search is labelled like a selected satellite.
+    for (const label of deepLabels) candidates.push({ ...label, selected: !!label.selected });
     // A small, distant globe has no room for standing labels; they would hide the planet.
     if (!selectedSatellite && p.showHighlights && f.radius >= 140)
       satellites.forEach((o, i) => {
@@ -685,6 +675,7 @@ export default function GlobeMap(p: Props) {
     size,
     deepSpace,
     deep.data,
+    p.craft,
   ]);
 
   // The mount moves up to twenty times a second while slewing, so it is drawn on its own

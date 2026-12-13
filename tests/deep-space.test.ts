@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { craftPosition, earthFixedAt, moonOrbit, moonPosition, parseDeepSpace, sunPosition } from "../src/deep-space";
-import { orbitClass } from "../src/globe";
+import { craftCamera, craftPosition, earthFixedAt, moonOrbit, moonPosition, parseDeepSpace, sunPosition } from "../src/deep-space";
+import { EARTH_RADIUS_KM, globeFrame, GLOBE_ZOOM, orbitClass, projectGlobe } from "../src/globe";
 import { describeSatellite } from "../src/satellite-info";
 import { prepareSatellites } from "../src/sky";
 import { readFileSync } from "node:fs";
@@ -48,6 +48,23 @@ describe("Deep-space craft", () => {
     const later = earthFixedAt(new Date(time.getTime() + 3600000))(v), now = toFixed(v);
     const angle = Math.acos((now[0] * later[0] + now[1] * later[1]) / (Math.hypot(now[0], now[1]) * Math.hypot(later[0], later[1])));
     expect(angle * 180 / Math.PI).toBeCloseTo(15.04, 1);
+  });
+
+  it("frames a craft found by search side-on, with room around it", () => {
+    const home = { lat: 51.5, lon: 0, zoom: GLOBE_ZOOM.home };
+    // Earth-fixed, up and away towards 60°E: 1.17 million km out.
+    const v: [number, number, number] = [5e5, 5e5 * Math.sqrt(3), 6e5];
+    const camera = craftCamera(home, v);
+    expect(camera.lat).toBe(0);
+    // The quarter turn nearer the old camera: 60° − 90°, not 60° + 90°.
+    expect(camera.lon).toBeCloseTo(-30, 6);
+    const q = projectGlobe(globeFrame(camera, 800, 700), ...(v.map((n) => n / EARTH_RADIUS_KM) as [number, number, number]));
+    // Seen across the line of sight, at its whole distance: six tenths of the way to the chart's nearer edge.
+    expect(q.depth).toBeCloseTo(0, 6);
+    expect(Math.hypot(q.x - 400, q.y - 350)).toBeCloseTo(0.6 * 350, 6);
+    expect(craftCamera({ ...home, lon: 170 }, v).lon).toBeCloseTo(150, 6);
+    // Farther craft point from the chart's edge; the widest field shows them.
+    expect(craftCamera(home, [2e9, 0, 0]).zoom).toBe(GLOBE_ZOOM.min);
   });
 
   it("places the Moon and Sun at their real distances", () => {

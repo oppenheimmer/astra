@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { STORAGE_KEYS } from "../src/preferences";
-import { INACTIVE_DATA_URL, SATELLITE_DATA_URL } from "../src/api";
+import { DEEP_SPACE_DATA_URL, INACTIVE_DATA_URL, SATELLITE_DATA_URL } from "../src/api";
 import { monospaceFamily } from "../src/fonts";
 import { SATELLITE_MAX_DAYS } from "../src/sky";
 
@@ -257,6 +257,47 @@ describe("Starmap desk", () => {
     await waitFor(() => expect(heading()).toBe("Vega"));
     expect(screen.queryByText("EARTH ORBIT")).toBeNull();
     expect(screen.getByRole("button", { name: "GLOBE" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("finds deep-space craft by search and shows them on the globe", async () => {
+    // Horizons samples around the test's clock: Roman at L2, 1.19 million km out, and Voyager 1 far beyond.
+    const still = (v: number[]) => Array.from({ length: 105 }, () => v).flat();
+    const deepSpace = {
+      fetchedAt: "2026-09-05T20:00:00Z", source: "JPL Horizons", start: "2026-09-02T21:00:00Z", step: 3 * 3600000, count: 105,
+      craft: [
+        { id: "-211", name: "Nancy Grace Roman", region: "L2", positions: still([3e4, 1.02e6, 6.2e5]) },
+        { id: "-31", name: "Voyager 1", region: "", positions: still([2.5e10, 0, 0]) },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn((url: string) =>
+      url === DEEP_SPACE_DATA_URL ? Promise.resolve(respond(200, deepSpace)) : offlineFetch(url)));
+    await mount();
+    // The sky view loads no deep-space positions until search is used.
+    expect(fetch).not.toHaveBeenCalledWith(DEEP_SPACE_DATA_URL, expect.anything());
+    const search = screen.getByLabelText("Search sky objects");
+    fireEvent.change(search, { target: { value: "Roman" } });
+    const roman = await screen.findByRole("button", { name: /Nancy Grace Roman/ });
+    expect(roman.textContent).toContain("SUN–EARTH L2");
+    expect(roman.textContent).toContain("1.19 MILLION KM");
+    // From the sky view, a craft opens the globe, side-on to it and zoomed out to take it in.
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "GLOBE" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/^CENTRE 0\.0°N /)).toBeTruthy();
+    expect(screen.getByText("FIELD 4.0 MILLION KM")).toBeTruthy();
+    const legend = await screen.findByRole("group", { name: "Satellite classes" }, { timeout: 15000 });
+    const layer = within(legend).getByRole("button", { name: /Deep space/ });
+    expect(layer.textContent).toContain("2");
+
+    // A craft found with the layer off turns it back on; one far out gets the widest field.
+    fireEvent.click(layer);
+    expect(layer.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.change(search, { target: { value: "voyager" } });
+    const voyager = await screen.findByRole("button", { name: /Voyager 1/ });
+    expect(voyager.textContent).toContain("DEEP SPACE");
+    expect(voyager.textContent).toContain("167.1 AU");
+    fireEvent.click(voyager);
+    expect(layer.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("FIELD 4.6 MILLION KM")).toBeTruthy();
   });
 
   it("adds debris and inactive objects only when switched on", async () => {

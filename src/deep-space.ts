@@ -1,5 +1,6 @@
 import * as A from "astronomy-engine";
-import { RAD } from "./projection";
+import { EARTH_RADIUS_KM, GLOBE_ZOOM, wrapLongitude, type GlobeCamera } from "./globe";
+import { clamp, RAD } from "./projection";
 import type { DeepSpaceData } from "./types";
 
 export const AU_KM = 149597870.7;
@@ -7,6 +8,10 @@ export const AU_KM = 149597870.7;
 export const NEAR_SPACE_KM = 5e6;
 const REGIONS = new Set(["L1", "L2", ""]);
 type Vector = [number, number, number];
+
+/** Distance from Earth, in kilometres near the planet and astronomical units far from it. */
+export const distanceLabel = (km: number) =>
+  km < 1e7 ? `${(km / 1e6).toFixed(2)} MILLION KM` : `${(km / AU_KM).toFixed(km < 10 * AU_KM ? 2 : 1)} AU`;
 
 /** Validate the published Horizons samples; anything malformed rejects the whole response. */
 export function parseDeepSpace(value: unknown): DeepSpaceData | null {
@@ -35,6 +40,22 @@ export function craftPosition(data: DeepSpaceData, index: number, time: number):
     f = t - i,
     p = data.craft[index].positions;
   return [0, 1, 2].map((k) => p[i * 3 + k] + f * (p[(i + 1) * 3 + k] - p[i * 3 + k])) as Vector;
+}
+
+/**
+ * A globe camera that shows a craft at an Earth-fixed position. Seen from over the equator a quarter
+ * turn round from the craft, the line out to it lies flat across the chart at its full length;
+ * of the two such views, the one nearer the current camera. The zoom leaves room around a craft
+ * drawn to scale; one farther out points from the chart's edge, so the widest field will do.
+ */
+export function craftCamera(camera: GlobeCamera, [x, y, z]: Vector): GlobeCamera {
+  const lon = Math.atan2(y, x) / RAD;
+  const turn = (side: number) => Math.abs(wrapLongitude(lon + side - camera.lon));
+  return {
+    lat: 0,
+    lon: wrapLongitude(lon + (turn(90) <= turn(-90) ? 90 : -90)),
+    zoom: clamp((0.6 * EARTH_RADIUS_KM) / Math.hypot(x, y, z), GLOBE_ZOOM.min, GLOBE_ZOOM.max),
+  };
 }
 
 /**
