@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useHorizonProfile } from "../src/useHorizonProfile";
 import { useObservingClock } from "../src/useObservingClock";
+import { usePolled } from "../src/usePolled";
 import { useSelection } from "../src/useSelection";
 import type { SkyObject, Star } from "../src/types";
 
@@ -96,5 +97,72 @@ describe("Selection", () => {
     act(() => result.current.selectObject(object("gaia-1", gaia)));
     act(() => result.current.selectCraft("-211"));
     expect(result.current.pinnedStar).toBeNull();
+  });
+});
+
+describe("Polled values", () => {
+  /** A fetcher whose calls resolve or reject only when the test says so. */
+  const remote = () => {
+    const calls: { signal: AbortSignal; resolve: (v: number) => void; reject: (e: unknown) => void }[] = [];
+    const load = vi.fn((signal: AbortSignal) => new Promise<number>((resolve, reject) => calls.push({ signal, resolve, reject })));
+    return { load, calls };
+  };
+  const settle = () => act(async () => { await Promise.resolve(); });
+
+  it("fetches at once and on every interval, keeping the last value when a poll fails", async () => {
+    vi.useFakeTimers();
+    const { load, calls } = remote();
+    const { result } = renderHook(() => usePolled(load, { interval: 1000, failure: "Unavailable." }));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ value: null, loading: true, error: "" });
+    calls[0].resolve(1);
+    await settle();
+    expect(result.current).toMatchObject({ value: 1, loading: false });
+    act(() => vi.advanceTimersByTime(1000));
+    expect(load).toHaveBeenCalledTimes(2);
+    calls[1].reject(new Error("Feed down."));
+    await settle();
+    expect(result.current).toMatchObject({ value: 1, error: "Feed down.", loading: false });
+    // Retry polls again at once; a failure without a message gets the stated one.
+    act(() => result.current.retry());
+    expect(load).toHaveBeenCalledTimes(3);
+    calls[2].reject("boom");
+    await settle();
+    expect(result.current).toMatchObject({ value: 1, error: "Unavailable." });
+    act(() => vi.advanceTimersByTime(1000));
+    calls[3].resolve(2);
+    await settle();
+    expect(result.current).toMatchObject({ value: 2, error: "" });
+  });
+
+  it("polls only while enabled, cancelling a poll in flight and keeping what it has", async () => {
+    vi.useFakeTimers();
+    const { load, calls } = remote();
+    const { result, rerender } = renderHook(({ enabled }) => usePolled(load, { enabled, interval: 1000, failure: "" }), {
+      initialProps: { enabled: false },
+    });
+    act(() => vi.advanceTimersByTime(5000));
+    expect(load).not.toHaveBeenCalled();
+    rerender({ enabled: true });
+    calls[0].resolve(7);
+    await settle();
+    act(() => vi.advanceTimersByTime(1000));
+    rerender({ enabled: false });
+    expect(calls[1].signal.aborted).toBe(true);
+    calls[1].resolve(8);
+    await settle();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(result.current.value).toBe(7);
+  });
+
+  it("starts from a kept value and skips the first poll while it is fresh", () => {
+    vi.useFakeTimers();
+    const { load } = remote();
+    const { result } = renderHook(() => usePolled(load, { interval: 1000, failure: "", initial: 5, fresh: () => true }));
+    expect(result.current.value).toBe(5);
+    expect(load).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });
