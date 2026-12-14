@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useHorizonProfile } from "../src/useHorizonProfile";
 import { useObservingClock } from "../src/useObservingClock";
@@ -8,6 +8,8 @@ import { useSelection } from "../src/useSelection";
 import type { SkyObject, Star } from "../src/types";
 
 afterEach(() => {
+  // Unmount first: the clock's interval would otherwise keep updating React until jsdom is torn down.
+  cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
