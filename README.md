@@ -4,6 +4,8 @@ An interactive sky map and telescope-controller prototype for an Orion Optics OM
 
 Live at **[astra.souravmishra.net](https://astra.souravmishra.net)**.
 
+![Starmap's globe view from Tokyo: thousands of satellites around a wireframe Earth, with BeiDou-3 M7 selected in the object explorer and the telescope simulator tracking it](public/astra.png)
+
 ## Features
 
 - **Sky chart.** Observer, horizon and all-sky views of the sky for any time and place: 28,352 HYG stars, a bundled Gaia DR3 layer of 140,763 sources to G 9 with deeper Gaia fields loaded on demand to G 14, the planets, Moon and Sun, all 110 Messier objects, constellations and satellites. Drag, scroll, pinch or use the buttons to move and zoom; zoom stays under the pointer. A faintest-star slider (−1.5 to 14) and collision-aware labels for 20–100 prominent objects keep the chart readable. The Sun and Moon are drawn at their apparent size.
