@@ -69,6 +69,20 @@ class VercelConfiguration(unittest.TestCase):
             self.assertNotIn('python-version:', workflow.read_text(),
                              f'{workflow.name} names a Python version instead of taking it from pyproject.toml')
 
+    def test_the_node_version_is_one_major_shared_with_ci(self):
+        """Vercel lets engines.node override the project's Node.js setting, flagging the
+        build "Node.js Version Override", and resolves an open range such as >=24 to the
+        newest major it offers. The deployed build then runs on a Node that CI never
+        tested. A single major, the one the workflows install, keeps the two together.
+        """
+        engines = json.loads((astra.ROOT / 'package.json').read_text())['engines']['node']
+        self.assertRegex(engines, r'^\d+\.x$', 'engines.node must name one major, not an open range')
+        major = engines.split('.')[0]
+        for workflow in (astra.ROOT / '.github/workflows').glob('*.yml'):
+            for version in re.findall(r'node-version:\s*"?([^"\s]+)', workflow.read_text()):
+                self.assertEqual(version.split('.')[0], major,
+                                 f'{workflow.name} tests Node {version}; the deployed build runs {engines}')
+
     def test_the_python_dependencies_are_declared_once(self):
         """requirements.txt used to carry these, and a second list drifts from the first."""
         for stale in ('requirements.txt', 'requirements-dev.txt'):

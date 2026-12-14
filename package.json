@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": "26.x"
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -17,21 +17,21 @@
   },
   "dependencies": {
     "@js-temporal/polyfill": "^0.5.1",
-    "@photostructure/tz-lookup": "^11.6.1",
+    "@photostructure/tz-lookup": "^11.8.0",
     "astronomy-engine": "^2.1.19",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "satellite.js": "^6.0.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "satellite.js": "^7.2.0"
   },
   "devDependencies": {
-    "@testing-library/dom": "^10.4.1",
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0",
-    "@vitejs/plugin-react": "^4.5.0",
-    "jsdom": "^30.0.1",
-    "typescript": "~5.8.3",
-    "vite": "^6.4.5",
-    "vitest": "4.1.12"
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.3.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "5.1.2"
   }
 }

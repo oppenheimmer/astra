@@ -31,7 +31,7 @@ Telescope controls and context diagrams load separately from the initial interfa
 
 ## Requirements
 
-- **Node 24 or later.** Declared in `package.json` as `engines.node`, used by CI and by the deployed build.
+- **Node 26.** Pinned in `package.json` as `engines.node: "26.x"`, the version CI and the Vercel project use. Vercel lets `engines` override its project setting, and an open range such as `>=24` resolves to the newest major it offers, so the pin keeps the deployed build on the Node that CI tested. Later majors work locally.
 - **[uv](https://docs.astral.sh/uv/)** for the Python side. It creates the virtualenv and fetches the interpreter named in `pyproject.toml`, so no Python installation is needed first.
 
 Install uv system-wide, not into the project's own `.venv`, or deleting that directory takes uv with it and `uv sync` cannot rebuild it:
