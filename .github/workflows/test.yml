@@ -35,5 +35,9 @@ jobs:
         run: npm run build
       - name: Frontend tests
         run: npm test
+      # The built app in headless Chrome (preinstalled on the runner): the bundled workers, the
+      # canvases and the lazy chunks, which the jsdom suite cannot run. The data feeds are stubbed.
+      - name: Smoke-test the built app
+        run: npm run smoke
       - name: Backend tests
         run: npm run test:api

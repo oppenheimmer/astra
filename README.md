@@ -72,9 +72,10 @@ A fresh clone runs with no credentials and no cloud setup at all. Satellites com
 ```sh
 npm test               # vitest: astronomy, map gestures, API client, mounted app and R2 Worker
 npm run test:api       # unittest: terrain, Gaia parsing, feed caching, coalescing, HTTP, deploy config
+npm run smoke          # the built dist/ in headless Chrome: workers, canvases, search, globe (build first)
 ```
 
-Both run in CI on every push and pull request via `.github/workflows/test.yml`. Neither needs network access: every upstream is mocked, and the bundled catalogues stand in as fixtures.
+All three run in CI on every push and pull request via `.github/workflows/test.yml`. None needs network access: every upstream is mocked, and the bundled catalogues stand in as fixtures. The smoke test covers what jsdom cannot run: it serves the production build, answers the satellite and deep-space feeds with the bundled snapshot, holds the clock at the snapshot's time, and fails on any page or worker error, including a satellite worker that never sends a frame, which the page would otherwise hide by propagating on the main thread. Set `CHROME_PATH` if Chrome is not on the `PATH`.
 
 Regression tests cover stale geolocation/elevation responses, keyboard and dialog focus, saved fonts and canvas redraws, malformed orbital records, shared request limits, terrain deadlines, and conditional Worker responses on cached GET and HEAD paths.
 

@@ -12,6 +12,7 @@
     "build": "tsc -b && vite build",
     "serve": "uv run uvicorn astra.app:app --host 0.0.0.0 --port 7860",
     "test": "vitest run",
+    "smoke": "node scripts/smoke.mjs",
     "test:api": "uv run python -m unittest discover -s tests -p 'test_*.py'",
     "preview": "vite preview --host 0.0.0.0"
   },
