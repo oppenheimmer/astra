@@ -3,7 +3,7 @@ import { dragCamera, zoomCamera, type GlobeCamera } from "./globe";
 import type { SkyObject } from "./types";
 import { useDoubleTap } from "./useDoubleTap";
 
-/** A deep-space craft as drawn: hover shows it and search finds it, but it is not a selectable sky object. */
+/** A deep-space craft as drawn. It is not a sky object: selecting it goes to `selectCraft`. */
 export interface CraftHit {
   /** Horizons ID. */
   id: string;
@@ -13,6 +13,8 @@ export interface CraftHit {
   distance: number;
   x: number;
   y: number;
+  /** Where its label was placed, if it found room: the label is as good a target as the symbol. */
+  label?: { x: number; y: number; w: number; h: number };
 }
 /** Where each satellite was last drawn, in CSS pixels; NaN when it was not drawn. */
 export interface GlobeHits {
@@ -21,7 +23,7 @@ export interface GlobeHits {
   ys: Float32Array;
   craft?: CraftHit[];
 }
-/** The nearest drawn deep-space craft within `tolerance` pixels. */
+/** The nearest drawn deep-space craft within `tolerance` pixels, else the one whose label is under the point. */
 export function hitCraft(hits: GlobeHits | null, x: number, y: number, tolerance: number) {
   let best: CraftHit | null = null,
     distance = tolerance;
@@ -32,7 +34,11 @@ export function hitCraft(hits: GlobeHits | null, x: number, y: number, tolerance
       best = craft;
     }
   }
-  return best;
+  return (
+    best ??
+    hits?.craft?.find(({ label: b }) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) ??
+    null
+  );
 }
 /** The nearest drawn satellite within `tolerance` pixels. */
 export function hitGlobe(hits: GlobeHits | null, x: number, y: number, tolerance: number) {
@@ -59,6 +65,8 @@ interface Options {
   radius: number;
   height: number;
   select: (object: SkyObject) => void;
+  /** A click or tap on a deep-space craft or its label. */
+  selectCraft?: (craft: CraftHit) => void;
   /** Called for a click or tap on empty space, when that has a meaning. */
   clear?: () => void;
   /** A second click or tap on the same satellite in quick succession; omitted where double-click has no action. */
@@ -67,7 +75,7 @@ interface Options {
   aim?: (object: SkyObject | null) => void;
 }
 
-/** Turn the globe by dragging, zoom with the wheel or a pinch, and pick satellites by click or tap. */
+/** Turn the globe by dragging, zoom with the wheel or a pinch, and pick satellites and craft by click or tap. */
 export function useGlobePointer(
   p: Options,
   host: RefObject<HTMLDivElement | null>,
@@ -82,6 +90,7 @@ export function useGlobePointer(
     radius: number;
     moved: boolean;
     objectId?: string;
+    craft?: CraftHit | null;
   } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const doubleTap = useDoubleTap();
@@ -119,6 +128,8 @@ export function useGlobePointer(
     }
     anchor(pos, false);
     drag.current!.objectId = hitGlobe(hits.current, pos.x, pos.y, tolerance(e))?.id;
+    // As with satellites, a tap is judged where it began: the craft can move under the finger.
+    drag.current!.craft = hitCraft(hits.current, pos.x, pos.y, tolerance(e));
     setHover(null);
     setDragging(false);
   };
@@ -172,8 +183,9 @@ export function useGlobePointer(
       if (doubleTap.tap(object.id, pos)) p.onDoubleSelect?.(object);
     } else {
       doubleTap.reset();
-      // A click on a craft keeps it: only empty space lets go.
-      if (!hitCraft(hits.current, pos.x, pos.y, tolerance(e))) p.clear?.();
+      const craft = d.craft ?? hitCraft(hits.current, pos.x, pos.y, tolerance(e));
+      if (craft) p.selectCraft?.(craft);
+      else p.clear?.();
     }
   };
   const pointerCancel = () => {

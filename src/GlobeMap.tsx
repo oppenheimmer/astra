@@ -60,8 +60,10 @@ interface Props {
   onDoubleSelect?: (o: SkyObject) => void;
   /** Spacecraft beyond Earth orbit, from JPL Horizons. */
   deep: DeepSpace;
-  /** The Horizons ID of a craft found by search, marked until the selection is cleared. */
+  /** The Horizons ID of the selected craft, marked until the selection is cleared. */
   craft: string | null;
+  /** A click or tap on a deep-space craft or its label. */
+  selectCraft: (id: string) => void;
   /** Set while placing a telescope target: a click picks the satellite, or null for empty space. */
   aim?: (o: SkyObject | null) => void;
 }
@@ -272,7 +274,8 @@ export default function GlobeMap(p: Props) {
     useGlobePointer(
       {
         camera: p.camera, setCamera: p.setCamera, radius: frame.radius, height: size.h, select: p.select,
-        // In focus, a click on empty space lets go of the satellite; so it does of a craft found by search.
+        selectCraft: (craft) => p.selectCraft(craft.id),
+        // In focus, a click on empty space lets go of the satellite; so it does of a selected craft.
         clear: focus || p.craft ? p.onClear : undefined,
         onDoubleSelect: p.onDoubleSelect,
         aim: p.aim,
@@ -390,13 +393,19 @@ export default function GlobeMap(p: Props) {
       xs = new Float32Array(n).fill(NaN),
       ys = new Float32Array(n).fill(NaN);
     const groups = new Map<string, number[]>();
+    // Zoomed out to deep space, nearly every satellite falls within a few pixels of Earth's centre, lost in
+    // the planet's mark, and drawing thousands of them there, one over another, held up every frame.
+    // They are left out; those on wide orbits, far enough out to be told apart, stay, as does a selected one.
+    const crowded = (8 / f.radius) * EARTH_RADIUS_KM;
+    const keep = p.selected?.satellite ? p.selected.id : null;
     if (p.layers.satellite)
       for (let i = 0; i < n; i++) {
         const o = satellites[i],
           kind = orbitClass(o.satellite!);
         if (selectedSatellite ? o.id !== selectedSatellite.id : hidden.has(kind)) continue;
-        const e = o.ecf!,
-          q = projectGlobe(f, e.x / EARTH_RADIUS_KM, e.y / EARTH_RADIUS_KM, e.z / EARTH_RADIUS_KM);
+        const e = o.ecf!;
+        if (o.id !== keep && e.x * e.x + e.y * e.y + e.z * e.z < crowded * crowded) continue;
+        const q = projectGlobe(f, e.x / EARTH_RADIUS_KM, e.y / EARTH_RADIUS_KM, e.z / EARTH_RADIUS_KM);
         if (q.hidden || q.x < -8 || q.y < -8 || q.x > size.w + 8 || q.y > size.h + 8) continue;
         xs[i] = q.x;
         ys[i] = q.y;
@@ -451,7 +460,7 @@ export default function GlobeMap(p: Props) {
     // farther craft and the Sun as direction markers at the chart's edge.
     const fieldKm = (2 * EARTH_RADIUS_KM) / p.camera.zoom;
     const craftHits: CraftHit[] = [];
-    const deepLabels: { label: string; x: number; y: number; selected?: boolean }[] = [];
+    const deepLabels: { label: string; x: number; y: number; selected?: boolean; craft?: CraftHit }[] = [];
     const edges: { label: string; x: number; y: number; dx: number; dy: number; craft?: CraftHit }[] = [];
     const toScreen = ([x, y, z]: [number, number, number]) =>
       projectGlobe(f, x / EARTH_RADIUS_KM, y / EARTH_RADIUS_KM, z / EARTH_RADIUS_KM);
@@ -507,15 +516,16 @@ export default function GlobeMap(p: Props) {
           const q = toScreen(fixed);
           if (q.hidden || !onCanvas(q)) return;
           addSymbol(c, deepSpaceSymbol.shape, q.x, q.y, s);
-          craftHits.push({ id: craft.id, name: craft.name, region: craft.region, distance, x: q.x, y: q.y });
-          deepLabels.push({ label: craft.name, x: q.x, y: q.y, selected: craft.id === p.craft });
+          const hit = { id: craft.id, name: craft.name, region: craft.region, distance, x: q.x, y: q.y };
+          craftHits.push(hit);
+          deepLabels.push({ label: craft.name, x: q.x, y: q.y, selected: craft.id === p.craft, craft: hit });
         } else if (fieldKm > 400000) {
           const edge = edgePoint(fixed);
           const hit = { id: craft.id, name: craft.name, region: craft.region, distance, x: edge.x, y: edge.y };
           edges.push({ label: `${craft.name} · ${distanceLabel(distance)}`, ...edge, craft: hit });
         }
       });
-      // A craft found by search claims its label's place before the others.
+      // A selected craft claims its label's place before the others.
       deepLabels.sort((a, b) => Number(!!b.selected) - Number(!!a.selected));
       const found = edges.findIndex((edge) => edge.craft?.id === p.craft);
       if (found > 0) edges.unshift(...edges.splice(found, 1));
@@ -569,7 +579,7 @@ export default function GlobeMap(p: Props) {
       if (origin && r.width && r.height)
         obstacles.push({ x: r.left - origin.left - 4, y: r.top - origin.top - 4, w: r.width + 8, h: r.height + 8 });
     }
-    // A craft found by search keeps its brackets clear of the edge labels.
+    // A selected craft keeps its brackets clear of the edge labels.
     const markedCraft = deepLabels.find((label) => label.selected);
     if (markedCraft) obstacles.push({ x: markedCraft.x - 15, y: markedCraft.y - 15, w: 30, h: 30 });
     const overlaps = (x: number, y: number, w: number, h: number, list: typeof boxes) =>
@@ -588,7 +598,7 @@ export default function GlobeMap(p: Props) {
       if (shift === undefined) continue;
       const x = baseX,
         y = baseY + shift;
-      if (edge.craft) craftHits.push(edge.craft);
+      if (edge.craft) craftHits.push({ ...edge.craft, label: { x: x - 3, y: y - 8, w: width, h: 16 } });
       if (shift) {
         c.beginPath();
         c.moveTo(edge.x, edge.y);
@@ -613,13 +623,13 @@ export default function GlobeMap(p: Props) {
     c.font = `12px ${p.fontFamily}`;
 
     // Labels: the selected satellite first, then the observer, deep-space craft and documented missions where they fit.
-    const candidates: { label: string; x: number; y: number; selected: boolean; site?: boolean }[] = [];
+    const candidates: { label: string; x: number; y: number; selected: boolean; site?: boolean; craft?: CraftHit }[] = [];
     if (selectedIndex >= 0 && Number.isFinite(xs[selectedIndex]))
       candidates.push({ label: marked!.name, x: xs[selectedIndex], y: ys[selectedIndex], selected: true });
     // Out at the Lagrange points the observer is a pixel inside the planet; a label there would only cover it.
     if (here.depth >= 0 && f.radius >= 40)
       candidates.push({ label: p.sky.site.name.toUpperCase(), x: here.x, y: here.y, selected: false, site: true });
-    // A craft found by search is labelled like a selected satellite.
+    // A selected craft is labelled like a selected satellite.
     for (const label of deepLabels) candidates.push({ ...label, selected: !!label.selected });
     // A small, distant globe has no room for standing labels; they would hide the planet.
     if (!selectedSatellite && p.showHighlights && f.radius >= 140)
@@ -643,6 +653,7 @@ export default function GlobeMap(p: Props) {
       );
       if (!placement) continue;
       boxes.push({ x: placement.x, y: placement.y - 8, w: width, h: 16 });
+      if (q.craft) q.craft.label = { x: placement.x - 3, y: placement.y - 8, w: width, h: 16 };
       c.fillStyle = colors.label;
       c.fillRect(placement.x - 3, placement.y - 8, width, 16);
       c.fillStyle = q.selected ? colors.ink : colors.muted;
@@ -718,7 +729,7 @@ export default function GlobeMap(p: Props) {
         onPointerUp={pointerUp}
         onPointerCancel={pointerCancel}
         onPointerLeave={pointerLeave}
-        aria-label="Globe of Earth with the tracked satellites around it. Drag to turn, scroll or pinch to zoom. Select a satellite to explore it."
+        aria-label="Globe of Earth with the tracked satellites around it. Drag to turn, scroll or pinch to zoom. Select a satellite or a deep-space craft to explore it."
         role="img"
       >
         <canvas ref={canvas} />
@@ -754,7 +765,7 @@ export default function GlobeMap(p: Props) {
             </span>
             <strong>{hoveredCraft.name}</strong>
             <span>{distanceLabel(hoveredCraft.distance)} FROM EARTH</span>
-            <small>POSITION FROM JPL HORIZONS</small>
+            <small>{p.aim ? "POSITION FROM JPL HORIZONS" : "CLICK TO EXPLORE ↗"}</small>
           </div>
         )}
       </div>

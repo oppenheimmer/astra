@@ -1,7 +1,8 @@
 import * as A from "astronomy-engine";
 import { EARTH_RADIUS_KM, GLOBE_ZOOM, wrapLongitude, type GlobeCamera } from "./globe";
-import { clamp, RAD } from "./projection";
-import type { DeepSpaceData } from "./types";
+import { clamp, RAD, wrap } from "./projection";
+import { equatorialToHorizontal, observer } from "./sky";
+import type { DeepSpaceData, Site } from "./types";
 
 export const AU_KM = 149597870.7;
 /** Closer than this a craft is drawn to scale; farther out it is a direction marker at the chart edge. */
@@ -12,6 +13,26 @@ type Vector = [number, number, number];
 /** Distance from Earth, in kilometres near the planet and astronomical units far from it. */
 export const distanceLabel = (km: number) =>
   km < 1e7 ? `${(km / 1e6).toFixed(2)} MILLION KM` : `${(km / AU_KM).toFixed(km < 10 * AU_KM ? 2 : 1)} AU`;
+
+/** How long light or a radio signal takes to cover `km`, as a mission's ground station would wait. */
+export function lightTime(km: number) {
+  const seconds = km / 299792.458;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/**
+ * Where a craft is in the observer's sky. From the observer rather than Earth's centre: at the
+ * Lagrange points the difference is up to a quarter of a degree. Right ascension in hours (J2000).
+ */
+export function craftSky([x, y, z]: Vector, date: Date, site: Site) {
+  const o = A.ObserverVector(date, observer(site), false),
+    v = [x - o.x * AU_KM, y - o.y * AU_KM, z - o.z * AU_KM];
+  const ra = wrap(Math.atan2(v[1], v[0]) / RAD) / 15,
+    dec = Math.asin(v[2] / Math.hypot(v[0], v[1], v[2])) / RAD;
+  return { ra, dec, ...equatorialToHorizontal(ra, dec, date, site) };
+}
 
 /** Validate the published Horizons samples; anything malformed rejects the whole response. */
 export function parseDeepSpace(value: unknown): DeepSpaceData | null {

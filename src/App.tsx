@@ -105,7 +105,8 @@ export default function App() {
     [pinnedStar, setPinnedStar] = useState<Star | null>(null),
     [query, setQuery] = useState(""),
     [searchOpen, setSearchOpen] = useState(false),
-    // A deep-space craft found by search, marked on the globe; it is not a sky object, so it is not `selectedId`.
+    // A deep-space craft chosen in search or on the globe. It is not a sky object, so it is held apart
+    // from `selectedId`; choosing one lets go of the other.
     [craftId, setCraftId] = useState<string | null>(null),
     [highlight, setHighlight] = useState(true),
     [highlightLimit, setHighlightLimit] = useState(30),
@@ -277,17 +278,24 @@ export default function App() {
       if (o.alt < 0) setToast(`${o.name} is below your horizon at this time.`);
     }
   }
+  /** Make a deep-space craft the selection, in place of any sky object, and show it in the explorer. */
+  function selectCraft(id: string, showDetails = true) {
+    setSelectedId(null);
+    setPinnedStar(null);
+    setCraftId(id);
+    if (showDetails) setMobilePanel("object");
+  }
   /** A craft is only on the globe: turn it to see the craft side-on, far enough out to take it in. */
+  function centreCraft(position: [number, number, number]) {
+    setGlobe(true);
+    setGlobeCamera((camera) => craftCamera(camera, earthFixedAt(date)(position)));
+  }
   function findCraft(craft: DeepSpaceCraft, position: [number, number, number] | null) {
     setQuery("");
     setSearchOpen(false);
-    if (!position || !sky) return setToast(`JPL Horizons has no position for ${craft.name} at this time.`);
-    // A selected satellite would take the globe to itself and hide the craft.
-    if (selected?.satellite) clearSelection();
-    setCraftId(craft.id);
-    setGlobe(true);
-    setGlobeCamera((camera) => craftCamera(camera, earthFixedAt(sky.time)(position)));
-    setMobilePanel("sky");
+    if (!position) return setToast(`JPL Horizons has no position for ${craft.name} at this time.`);
+    selectCraft(craft.id);
+    centreCraft(position);
   }
   function choose(result: Result) {
     if (result.craft) findCraft(result.craft, result.position);
@@ -340,6 +348,11 @@ export default function App() {
   }, [sky, starMagnitude]);
   // Search finds the deep-space craft too, so their positions load once it is opened.
   const deepSpace = useDeepSpace(globe || searchOpen);
+  const selectedCraft = useMemo(() => {
+    const data = deepSpace.data,
+      index = data?.craft.findIndex((craft) => craft.id === craftId) ?? -1;
+    return data && index >= 0 ? { craft: data.craft[index], position: craftPosition(data, index, date.getTime()) } : null;
+  }, [deepSpace.data, craftId, date]);
   const results = useMemo((): Result[] => {
     if (!sky || !query.trim()) return [];
     const norm = (s: string) => s.toLowerCase().replace(/\s/g, "");
@@ -733,6 +746,7 @@ export default function App() {
                 aim={aiming ? aimAtSatellite : undefined}
                 deep={deepSpace}
                 craft={craftId}
+                selectCraft={controlPanel === "telescope" ? (id) => selectCraft(id, false) : (id) => selectCraft(id)}
               />
               </DeferredPanel>
             ) : sky ? (
@@ -852,6 +866,11 @@ export default function App() {
         </section>
         <ObjectExplorer
           selected={selected}
+          craft={selectedCraft}
+          onCentreCraft={() => {
+            if (selectedCraft?.position) centreCraft(selectedCraft.position);
+            setMobilePanel("sky");
+          }}
           catalogue={catalogue}
           stars={chartCatalogue?.stars ?? catalogue?.stars ?? []}
           terrain={activeTerrain}

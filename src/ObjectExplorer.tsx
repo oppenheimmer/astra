@@ -1,10 +1,11 @@
 import { lazy } from "react";
 import DeferredPanel from "./DeferredPanel";
+import { craftSky, distanceLabel as craftDistance, lightTime } from "./deep-space";
 import { formatDec, formatRA } from "./projection";
 import { describeSatellite, ownerNames } from "./satellite-info";
 import { detailFact, distanceLabel, planetFacts } from "./sky";
 import { horizonAltitude } from "./terrain";
-import type { Catalogue, SatnogsMetadata, Site, SkyObject, Star, TerrainProfile } from "./types";
+import type { Catalogue, DeepSpaceCraft, SatnogsMetadata, Site, SkyObject, Star, TerrainProfile } from "./types";
 import { kindLabel, SectionTitle, signature } from "./ui";
 
 const EarthOrbit = lazy(() => import("./Neighbourhood").then((module) => ({ default: module.EarthOrbit })));
@@ -63,8 +64,78 @@ function SatnogsDetails({ satnogs }: { satnogs: SatnogsMetadata }) {
   );
 }
 
+/** A deep-space craft and its geocentric J2000 position at the chart time, null outside the Horizons samples. */
+export interface SelectedCraft {
+  craft: DeepSpaceCraft;
+  position: [number, number, number] | null;
+}
+
+/** A craft beyond Earth orbit: where JPL Horizons puts it, and where that is in the observer's sky. */
+function CraftDetails({ craft, position, date, site, onCentre }: SelectedCraft & { date: Date; site: Site; onCentre: () => void }) {
+  const km = position && Math.hypot(...position);
+  const sky = position && craftSky(position, date, site);
+  return (
+    <>
+      <div className="object-heading">
+        <span className="eyebrow">DEEP-SPACE CRAFT / HORIZONS {craft.id}</span>
+        <h2>{craft.name}</h2>
+        {sky && (
+          <div className="visibility">
+            <span className={sky.alt >= 0 ? "visible-mark" : "below-mark"}>
+              {sky.alt >= 0 ? "↑ ABOVE HORIZON" : "↓ BELOW HORIZON"}
+            </span>
+            <span>{sky.alt.toFixed(1)}°</span>
+          </div>
+        )}
+      </div>
+      <div className="object-stats">
+        <div>
+          <span>DISTANCE FROM EARTH</span>
+          <strong>{km ? craftDistance(km) : "No position now"}</strong>
+        </div>
+        <div>
+          <span>WHERE IT WORKS</span>
+          <strong>{craft.region ? `Sun–Earth ${craft.region}` : "Deep space"}</strong>
+        </div>
+        {km && (
+          <div>
+            <span>ONE-WAY LIGHT TIME</span>
+            <strong>{lightTime(km)}</strong>
+          </div>
+        )}
+        <div>
+          <span>POSITION SOURCE</span>
+          <strong>JPL Horizons</strong>
+        </div>
+      </div>
+      <p className="object-fact">
+        {!position
+          ? `JPL Horizons has no position for ${craft.name} at this time.`
+          : craft.region
+            ? `${craft.name} orbits the Sun–Earth ${craft.region} point, about 1.5 million km from Earth ${craft.region === "L1" ? "towards" : "away from"} the Sun.`
+            : `${craft.name} is far beyond Earth orbit: on the globe it is marked at the chart's edge, pointing the way.`}
+      </p>
+      {position && (
+        <div className="object-actions">
+          <button onClick={onCentre}>CENTRE ON GLOBE</button>
+        </div>
+      )}
+      {sky && (
+        <div className="coordinate-row">
+          <span>RA {formatRA(sky.ra)}</span>
+          <span>DEC {formatDec(sky.dec)}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 interface Props {
   selected: SkyObject | null;
+  /** A deep-space craft chosen in search or on the globe; it takes the place of `selected`. */
+  craft: SelectedCraft | null;
+  /** Turn the globe to show the selected craft. */
+  onCentreCraft: () => void;
   catalogue: Catalogue | null;
   /** The plotted stars, including loaded Gaia entries, for the neighbourhood diagram. */
   stars: Star[];
@@ -86,10 +157,12 @@ export default function ObjectExplorer(p: Props) {
     : null;
   return (
     <aside className="right-rail">
-      <SectionTitle n="05" aside={<span>{selected ? signature(selected.kind, selected.body) : "⌖"}</span>}>
+      <SectionTitle n="05" aside={<span>{p.craft ? "◎" : selected ? signature(selected.kind, selected.body) : "⌖"}</span>}>
         OBJECT EXPLORER
       </SectionTitle>
-      {selected ? (
+      {p.craft ? (
+        <CraftDetails {...p.craft} date={p.date} site={p.site} onCentre={p.onCentreCraft} />
+      ) : selected ? (
         <>
           <div className="object-heading">
             <span className="eyebrow">

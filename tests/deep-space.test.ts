@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { craftCamera, craftPosition, earthFixedAt, moonOrbit, moonPosition, parseDeepSpace, sunPosition } from "../src/deep-space";
+import {
+  craftCamera, craftPosition, craftSky, earthFixedAt, lightTime, moonOrbit, moonPosition, parseDeepSpace, sunPosition,
+} from "../src/deep-space";
 import { EARTH_RADIUS_KM, globeFrame, GLOBE_ZOOM, orbitClass, projectGlobe } from "../src/globe";
 import { describeSatellite } from "../src/satellite-info";
 import { prepareSatellites } from "../src/sky";
@@ -29,6 +31,24 @@ describe("Deep-space craft", () => {
       { ...data, craft: "James Webb" },
       null,
     ]) expect(parseDeepSpace(bad)).toBeNull();
+  });
+
+  it("gives the one-way light time in seconds, minutes or hours", () => {
+    expect(lightTime(1.194e6)).toBe("4.0 s");
+    expect(lightTime(2.25e8)).toBe("13 min");
+    expect(lightTime(2.5e10)).toBe("23 h 10 min");
+  });
+
+  it("places a craft in the observer's sky, allowing for parallax at the Lagrange points", () => {
+    const tokyo = { name: "Tokyo", lat: 35.676, lon: 139.65, elevation: 40 };
+    const date = new Date("2026-10-05T15:00:00Z");
+    // Over the celestial pole: up at about the observer's latitude, as Polaris is.
+    const far = craftSky([0, 0, 1.5e12], date, tokyo);
+    expect(far.dec).toBeGreaterThan(89.999);
+    expect(Math.abs(far.alt - tokyo.lat)).toBeLessThan(0.5);
+    // At 1.5 million km, seen from the ground rather than Earth's centre, it is a fifth of a degree off the pole.
+    const near = craftSky([0, 0, 1.5e6], date, tokyo);
+    expect(90 - near.dec).toBeCloseTo(0.2, 1);
   });
 
   it("interpolates between samples and hides a craft outside the sampled window", () => {

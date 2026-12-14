@@ -279,8 +279,17 @@ describe("Starmap desk", () => {
     const roman = await screen.findByRole("button", { name: /Nancy Grace Roman/ });
     expect(roman.textContent).toContain("SUN–EARTH L2");
     expect(roman.textContent).toContain("1.19 MILLION KM");
-    // From the sky view, a craft opens the globe, side-on to it and zoomed out to take it in.
+    // From the sky view, a craft opens the globe, side-on to it and zoomed out to take it in,
+    // and takes the place of the opening star in the explorer.
+    const star = heading();
     fireEvent.keyDown(search, { key: "Enter" });
+    expect(heading()).toBe("Nancy Grace Roman");
+    const explorer = screen.getByRole("heading", { level: 2 }).closest("aside")!;
+    expect(explorer.textContent).toContain("DEEP-SPACE CRAFT / HORIZONS -211");
+    expect(explorer.textContent).toContain("Sun–Earth L2");
+    expect(explorer.textContent).toContain("1.19 MILLION KM");
+    expect(explorer.textContent).toContain("ONE-WAY LIGHT TIME4.0 s");
+    expect(explorer.textContent).not.toContain(star);
     expect(screen.getByRole("button", { name: "GLOBE" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText(/^CENTRE 0\.0°N /)).toBeTruthy();
     expect(screen.getByText("FIELD 4.0 MILLION KM")).toBeTruthy();
@@ -298,6 +307,20 @@ describe("Starmap desk", () => {
     fireEvent.click(voyager);
     expect(layer.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("FIELD 4.6 MILLION KM")).toBeTruthy();
+    expect(heading()).toBe("Voyager 1");
+    expect(explorer.textContent).toContain("Deep space");
+    expect(explorer.textContent).toContain("23 h 10 min");
+
+    // A sky object found next lets go of the craft; so does Escape.
+    fireEvent.change(search, { target: { value: "Vega" } });
+    fireEvent.click(await screen.findByRole("button", { name: /Vega/ }));
+    await waitFor(() => expect(heading()).toBe("Vega"));
+    fireEvent.change(search, { target: { value: "Roman" } });
+    fireEvent.click(await screen.findByRole("button", { name: /Nancy Grace Roman/ }));
+    expect(heading()).toBe("Nancy Grace Roman");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 2 })).toBeNull());
+    expect(screen.getByText("Every point has a place.")).toBeTruthy();
   });
 
   it("adds debris and inactive objects only when switched on", async () => {

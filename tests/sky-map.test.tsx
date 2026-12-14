@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProjector, project, unproject } from "../src/projection";
 import { hitSkyObject, type PlottedObject } from "../src/sky-map-hit-testing";
 import { drawSkyObjects } from "../src/sky-map-layers";
-import { useGlobePointer } from "../src/useGlobePointer";
+import { useGlobePointer, type CraftHit } from "../src/useGlobePointer";
 import { useSkyMapPointer } from "../src/useSkyMapPointer";
 import { skyPalette } from "../src/theme";
 import type { Sky, SkyObject, Telescope, TerrainProfile, View } from "../src/types";
@@ -236,12 +236,15 @@ describe("Sky map pointer interactions", () => {
   });
 });
 
-function mountGlobePointer(options: Pick<Parameters<typeof useGlobePointer>[0], "aim" | "onDoubleSelect" | "clear"> = {}) {
+function mountGlobePointer(
+  options: Pick<Parameters<typeof useGlobePointer>[0], "aim" | "onDoubleSelect" | "clear" | "selectCraft"> = {},
+  craft: CraftHit[] = [],
+) {
   const host = document.createElement("div");
   host.setPointerCapture = vi.fn();
   host.getBoundingClientRect = () => ({ left: 10, top: 20, width: 800, height: 700 }) as DOMRect;
   // One satellite drawn at the middle of the globe.
-  const hits = { current: { objects: [object], xs: new Float32Array([400]), ys: new Float32Array([350]) } };
+  const hits = { current: { objects: [object], xs: new Float32Array([400]), ys: new Float32Array([350]), craft } };
   const select = vi.fn();
   const rendered = renderHook(() =>
     useGlobePointer(
@@ -275,6 +278,26 @@ describe("Globe pointer interactions", () => {
     f.click(400);
     expect(onDoubleSelect).toHaveBeenCalledTimes(1);
     now.mockRestore();
+  });
+
+  it("selects a deep-space craft by its symbol or its label, and lets go on empty space", () => {
+    const selectCraft = vi.fn(), clear = vi.fn();
+    // James Webb drawn up and to the left, its label placed to its right.
+    const webb: CraftHit = {
+      id: "-170", name: "James Webb", region: "L2", distance: 1.7e6, x: 200, y: 100, label: { x: 210, y: 81, w: 90, h: 16 },
+    };
+    const f = mountGlobePointer({ selectCraft, clear }, [webb]);
+    f.click(205, 103);
+    f.click(290, 90);
+    expect(selectCraft).toHaveBeenCalledTimes(2);
+    expect(selectCraft).toHaveBeenLastCalledWith(webb);
+    expect(clear).not.toHaveBeenCalled();
+    f.click(600, 600);
+    expect(clear).toHaveBeenCalledTimes(1);
+    // A satellite under the pointer is still a satellite.
+    f.click(400);
+    expect(f.select).toHaveBeenCalledWith(object);
+    expect(selectCraft).toHaveBeenCalledTimes(2);
   });
 
   it("hands clicks to the telescope while a target is being placed", () => {
