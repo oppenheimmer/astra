@@ -45,6 +45,7 @@ import { useTelescopeSimulator } from "./useTelescopeSimulator";
 import AboutDialog from "./AboutDialog";
 import LocationDialog from "./LocationDialog";
 import ObjectExplorer from "./ObjectExplorer";
+import { searchSky, type SearchResult } from "./search";
 const TelescopePanel = lazy(() => import("./TelescopePanel"));
 const GlobeMap = lazy(() => import("./GlobeMap"));
 import TimeDeck from "./TimeDeck";
@@ -61,11 +62,6 @@ type MobilePanel = "sky" | "controls" | "object";
 
 /** Leaving the all-sky projection starts from a level, unrolled horizon view. */
 const fromAllSky = (v: View) => (v.mode === "allsky" ? { az: 180, alt: 90, roll: 0 } : {});
-
-/** A search match: a sky object, or a deep-space craft with its position now, if Horizons has one. */
-type Result =
-  | { object: SkyObject; craft?: undefined }
-  | { craft: DeepSpaceCraft; position: [number, number, number] | null; object?: undefined };
 
 export default function App() {
   const [controlPanel, setControlPanel] = useState<ControlPanel>("sky");
@@ -297,7 +293,7 @@ export default function App() {
     selectCraft(craft.id);
     centreCraft(position);
   }
-  function choose(result: Result) {
+  function choose(result: SearchResult) {
     if (result.craft) findCraft(result.craft, result.position);
     else select(result.object, true);
   }
@@ -353,33 +349,7 @@ export default function App() {
       index = data?.craft.findIndex((craft) => craft.id === craftId) ?? -1;
     return data && index >= 0 ? { craft: data.craft[index], position: craftPosition(data, index, date.getTime()) } : null;
   }, [deepSpace.data, craftId, date]);
-  const results = useMemo((): Result[] => {
-    if (!sky || !query.trim()) return [];
-    const norm = (s: string) => s.toLowerCase().replace(/\s/g, "");
-    const q = norm(query);
-    const rank = (names: string[]) => {
-      const n = names.map(norm);
-      return n.some((x) => x === q) ? 100 : n.some((x) => x.startsWith(q)) ? 80 : n.some((x) => x.includes(q)) ? 20 : 0;
-    };
-    const data = deepSpace.data;
-    // Craft have no magnitude; at an equal score they follow the sky objects.
-    return [
-      ...sky.objects.map((o) => ({
-        result: { object: o } as Result,
-        score: rank([o.name, o.id, o.catalogue || "", o.star?.hip ? "HIP " + o.star.hip : ""]),
-        mag: o.mag,
-      })),
-      ...(data?.craft ?? []).map((craft, i) => ({
-        result: { craft, position: craftPosition(data!, i, sky.time.getTime()) } as Result,
-        score: rank([craft.name, craft.id]),
-        mag: Infinity,
-      })),
-    ]
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score || (a.mag === b.mag ? 0 : a.mag < b.mag ? -1 : 1))
-      .slice(0, 12)
-      .map((x) => x.result);
-  }, [sky, query, deepSpace.data]);
+  const results = useMemo(() => (sky ? searchSky(sky, deepSpace.data, query) : []), [sky, query, deepSpace.data]);
   const satelliteHidden = satelliteData && !sky?.objects.some((o) => o.kind === "satellite");
   const hemisphere = (value: number, positive: string, negative: string) => (value >= 0 ? positive : negative);
 
