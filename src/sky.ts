@@ -200,11 +200,6 @@ export function horizontalToEquatorial(
  */
 export const SATELLITE_STALE_DAYS = 1.5;
 export const SATELLITE_MAX_DAYS = 3;
-/**
- * Values per satellite in a worker frame: az, alt, ra, dec, range, velocity,
- * sunlit, stale, then the Earth-fixed x, y, z used by the globe.
- */
-export const SATELLITE_FRAME_STRIDE = 11;
 
 /** Days between an element set's epoch and the observing time, in either direction. */
 export function epochAgeDays(epoch: string, date: Date) {
