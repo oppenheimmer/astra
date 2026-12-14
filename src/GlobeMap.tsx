@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { craftPosition, distanceLabel } from "./deep-space";
+import { prepareCanvas } from "./canvas";
+import { craftDistanceLabel, craftPosition } from "./deep-space";
 import {
   globeFrame,
   heightAbove,
@@ -144,15 +145,8 @@ export default function GlobeMap(p: Props) {
   }, []);
 
   useEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (el.width !== Math.round(size.w * dpr)) el.width = Math.round(size.w * dpr);
-    if (el.height !== Math.round(size.h * dpr)) el.height = Math.round(size.h * dpr);
-    const c = el.getContext("2d");
+    const c = prepareCanvas(canvas.current, size.w, size.h);
     if (!c) return;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, size.w, size.h);
     hits.current = drawGlobe(c, {
       frame, size, zoom: p.camera.zoom, sky: p.sky, satellites, layers: p.layers, hidden, focus, selected: p.selected,
       orbits: p.orbits, showHighlights: p.showHighlights, deep: deepSpace ? deep.data : null, craft: p.craft,
@@ -180,16 +174,8 @@ export default function GlobeMap(p: Props) {
   // The mount moves up to twenty times a second while slewing, so it is drawn on its own
   // layer and the globe beneath is left alone.
   useEffect(() => {
-    const el = overlay.current;
-    if (!el) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (el.width !== Math.round(size.w * dpr)) el.width = Math.round(size.w * dpr);
-    if (el.height !== Math.round(size.h * dpr)) el.height = Math.round(size.h * dpr);
-    const c = el.getContext("2d");
-    if (!c) return;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, size.w, size.h);
-    if (p.telescope.connected)
+    const c = prepareCanvas(overlay.current, size.w, size.h);
+    if (c && p.telescope.connected)
       drawTelescope(c, frame, p.telescope, p.sky, size, colors, inks.halo, p.fontFamily);
   }, [p.telescope, p.sky, p.camera, size, p.theme, p.fontFamily, p.fontRevision]);
 
@@ -252,7 +238,7 @@ export default function GlobeMap(p: Props) {
               DEEP SPACE{hoveredCraft.region ? ` · SUN–EARTH ${hoveredCraft.region}` : ""}
             </span>
             <strong>{hoveredCraft.name}</strong>
-            <span>{distanceLabel(hoveredCraft.distance)} FROM EARTH</span>
+            <span>{craftDistanceLabel(hoveredCraft.distance)} FROM EARTH</span>
             <small>{p.aim ? "POSITION FROM JPL HORIZONS" : "CLICK TO EXPLORE ↗"}</small>
           </div>
         )}

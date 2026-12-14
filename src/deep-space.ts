@@ -11,7 +11,7 @@ const REGIONS = new Set(["L1", "L2", ""]);
 type Vector = [number, number, number];
 
 /** Distance from Earth, in kilometres near the planet and astronomical units far from it. */
-export const distanceLabel = (km: number) =>
+export const craftDistanceLabel = (km: number) =>
   km < 1e7 ? `${(km / 1e6).toFixed(2)} MILLION KM` : `${(km / AU_KM).toFixed(km < 10 * AU_KM ? 2 : 1)} AU`;
 
 /** How long light or a radio signal takes to cover `km`, as a mission's ground station would wait. */

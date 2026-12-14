@@ -1,7 +1,7 @@
 import { gstime } from "satellite.js";
 import {
+  craftDistanceLabel,
   craftPosition,
-  distanceLabel,
   earthFixedAt,
   moonOrbit,
   moonPosition,
@@ -362,7 +362,7 @@ function drawDeepSpace(c: CanvasRenderingContext2D, scene: GlobeScene) {
       } else if (fieldKm > 400000) {
         const edge = edgePoint(fixed);
         const hit = { id: craft.id, name: craft.name, region: craft.region, distance, x: edge.x, y: edge.y };
-        edges.push({ label: `${craft.name} · ${distanceLabel(distance)}`, ...edge, craft: hit });
+        edges.push({ label: `${craft.name} · ${craftDistanceLabel(distance)}`, ...edge, craft: hit });
       }
     });
   // A selected craft claims its label's place before the others.

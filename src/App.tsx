@@ -12,7 +12,7 @@ import {
 import { clamp, compass, personalView, wrap } from "./projection";
 import SkyMap from "./SkyMap";
 import { beneath, EARTH_RADIUS_KM, homeCamera, wrapLongitude, zoomCamera, type GlobeCamera } from "./globe";
-import { craftCamera, craftPosition, distanceLabel, earthFixedAt } from "./deep-space";
+import { craftCamera, craftDistanceLabel, craftPosition, earthFixedAt } from "./deep-space";
 import type { Theme } from "./theme";
 import { isMonospaceFont, MONOSPACE_FONTS } from "./fonts";
 import { localDateTime, localDay, timeZoneAt, zoneLabel } from "./local-time";
@@ -665,7 +665,7 @@ export default function App() {
                         <span>
                           ◎ {r.craft.name} {r.craft.region ? `/ SUN–EARTH ${r.craft.region}` : "/ DEEP SPACE"}
                         </span>
-                        <small>{r.position ? distanceLabel(Math.hypot(...r.position)) : "NO POSITION NOW"}</small>
+                        <small>{r.position ? craftDistanceLabel(Math.hypot(...r.position)) : "NO POSITION NOW"}</small>
                       </button>
                     ) : (
                       <button key={r.object.id} onClick={() => choose(r)}>

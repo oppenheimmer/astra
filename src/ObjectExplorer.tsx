@@ -1,6 +1,6 @@
 import { lazy } from "react";
 import DeferredPanel from "./DeferredPanel";
-import { craftSky, distanceLabel as craftDistance, lightTime } from "./deep-space";
+import { craftDistanceLabel, craftSky, lightTime } from "./deep-space";
 import { formatDec, formatRA } from "./projection";
 import { describeSatellite, ownerNames } from "./satellite-info";
 import { detailFact, distanceLabel, planetFacts } from "./sky";
@@ -91,7 +91,7 @@ function CraftDetails({ craft, position, date, site, onCentre }: SelectedCraft &
       <div className="object-stats">
         <div>
           <span>DISTANCE FROM EARTH</span>
-          <strong>{km ? craftDistance(km) : "No position now"}</strong>
+          <strong>{km ? craftDistanceLabel(km) : "No position now"}</strong>
         </div>
         <div>
           <span>WHERE IT WORKS</span>

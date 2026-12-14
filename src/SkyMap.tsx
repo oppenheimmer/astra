@@ -19,6 +19,7 @@ import {
 } from "./projection";
 import { distanceLabel, equatorialToHorizontal } from "./sky";
 import { drawSkyObjects, drawSatelliteTrails } from "./sky-map-layers";
+import { prepareCanvas } from "./canvas";
 import type { PlottedObject } from "./sky-map-hit-testing";
 import { useSkyMapPointer } from "./useSkyMapPointer";
 import { useSatelliteTrails } from "./useSatelliteTrails";
@@ -124,16 +125,8 @@ export default function SkyMap(p: Props) {
     return () => ro.disconnect();
   }, []);
   useEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (el.width !== Math.round(size.w * dpr))
-      el.width = Math.round(size.w * dpr);
-    if (el.height !== Math.round(size.h * dpr))
-      el.height = Math.round(size.h * dpr);
-    const c = el.getContext("2d")!;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, size.w, size.h);
+    const c = prepareCanvas(canvas.current, size.w, size.h);
+    if (!c) return;
     c.font = `12px ${p.fontFamily}`;
     c.textBaseline = "middle";
     c.save();
@@ -393,15 +386,8 @@ export default function SkyMap(p: Props) {
     size,
   ]);
   useEffect(() => {
-    const el = overlay.current;
-    if (!el) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (el.width !== Math.round(size.w * dpr))
-      el.width = Math.round(size.w * dpr);
-    if (el.height !== Math.round(size.h * dpr))
-      el.height = Math.round(size.h * dpr);
-    const c = el.getContext("2d")!;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const c = prepareCanvas(overlay.current, size.w, size.h);
+    if (!c) return;
     const skyMask = new Path2D();
     if (terrain) {
       trace(skyMask, outline);
