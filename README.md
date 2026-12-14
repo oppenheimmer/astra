@@ -2,8 +2,6 @@
 
 An interactive sky map and telescope-controller prototype for an Orion Optics OMC-140 on a Vixen GP mount. Inspired by the monochrome instrument layout of [Departure Mono](https://departuremono.com/).
 
-Live at **[astra.souravmishra.net](https://astra.souravmishra.net)**.
-
 ![Starmap's globe view from Tokyo: thousands of satellites around a wireframe Earth, with BeiDou-3 M7 selected in the object explorer and the telescope simulator tracking it](public/astra.png)
 
 ## Features
