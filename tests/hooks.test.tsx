@@ -3,6 +3,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useHorizonProfile } from "../src/useHorizonProfile";
 import { useObservingClock } from "../src/useObservingClock";
+import { useSelection } from "../src/useSelection";
+import type { SkyObject, Star } from "../src/types";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -64,5 +66,35 @@ describe("Mountain skyline requests", () => {
     rerender({ site, active: false });
     expect(result.current.profile).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("Selection", () => {
+  const object = (id: string, star?: Partial<Star>) =>
+    ({ id, name: id, kind: "star", ...(star ? { star: star as Star } : {}) }) as SkyObject;
+
+  it("holds one thing at a time: an object or a craft, never both", () => {
+    const { result } = renderHook(() => useSelection());
+    expect(result.current).toMatchObject({ objectId: null, craftId: null, pinnedStar: null });
+    act(() => result.current.selectObject(object("vega")));
+    expect(result.current).toMatchObject({ objectId: "vega", craftId: null });
+    act(() => result.current.selectCraft("-170"));
+    expect(result.current).toMatchObject({ objectId: null, craftId: "-170" });
+    act(() => result.current.selectObject(object("deneb")));
+    expect(result.current).toMatchObject({ objectId: "deneb", craftId: null });
+    act(() => result.current.clear());
+    expect(result.current).toMatchObject({ objectId: null, craftId: null, pinnedStar: null });
+  });
+
+  it("pins a Gaia star to the chart only while it is the selection", () => {
+    const gaia = { source: "Gaia DR3", id: "gaia-1" };
+    const { result } = renderHook(() => useSelection());
+    act(() => result.current.selectObject(object("gaia-1", gaia)));
+    expect(result.current.pinnedStar).toEqual(gaia);
+    act(() => result.current.selectObject(object("vega", { hip: 91262 })));
+    expect(result.current.pinnedStar).toBeNull();
+    act(() => result.current.selectObject(object("gaia-1", gaia)));
+    act(() => result.current.selectCraft("-211"));
+    expect(result.current.pinnedStar).toBeNull();
   });
 });

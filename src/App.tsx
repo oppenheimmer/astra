@@ -1,6 +1,6 @@
 import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import DeferredPanel from "./DeferredPanel";
-import type { DeepSpaceCraft, Layers, SkyObject, Star, View } from "./types";
+import type { DeepSpaceCraft, Layers, SkyObject, View } from "./types";
 import {
   createSky,
   horizontalToEquatorial,
@@ -41,6 +41,7 @@ import { useObservingClock } from "./useObservingClock";
 import { useSatelliteFeed } from "./useSatelliteFeed";
 import { useInactiveSatellites } from "./useInactiveSatellites";
 import { useSatelliteSky } from "./useSatelliteSky";
+import { useSelection } from "./useSelection";
 import { useTelescopeSimulator } from "./useTelescopeSimulator";
 import AboutDialog from "./AboutDialog";
 import LocationDialog from "./LocationDialog";
@@ -97,13 +98,10 @@ export default function App() {
     () => setGlobeCamera((camera) => ({ ...homeCamera(site), zoom: camera.zoom })),
     [site.lat, site.lon],
   );
-  const [selectedId, setSelectedId] = useState<string | null>(null),
-    [pinnedStar, setPinnedStar] = useState<Star | null>(null),
-    [query, setQuery] = useState(""),
+  const selection = useSelection();
+  const { objectId: selectedId, craftId, pinnedStar } = selection;
+  const [query, setQuery] = useState(""),
     [searchOpen, setSearchOpen] = useState(false),
-    // A deep-space craft chosen in search or on the globe. It is not a sky object, so it is held apart
-    // from `selectedId`; choosing one lets go of the other.
-    [craftId, setCraftId] = useState<string | null>(null),
     [highlight, setHighlight] = useState(true),
     [highlightLimit, setHighlightLimit] = useState(30),
     [about, setAbout] = useState(false);
@@ -181,7 +179,7 @@ export default function App() {
       .filter((o) => o.kind === "star" && o.star?.named && o.alt > 20 && o.mag < 2)
       .sort((a, b) => b.alt - a.alt)[0];
     if (best) {
-      setSelectedId(best.id);
+      selection.selectObject(best);
       setView((v) =>
         v.mode === "personal"
           ? personalView({ ...v, az: best.az })
@@ -210,8 +208,8 @@ export default function App() {
     escape: () => {
       setAiming(false);
       setSearchOpen(false);
-      setCraftId(null);
-      if (globe && selected?.satellite) clearSelection();
+      // A craft lets go anywhere; a satellite on the globe, where it holds the view to itself.
+      if (craftId || (globe && selected?.satellite)) selection.clear();
     },
   });
   useDialogFocus(siteOpen || about, () => {
@@ -249,20 +247,13 @@ export default function App() {
           },
     );
   }
-  function clearSelection() {
-    setSelectedId(null);
-    setPinnedStar(null);
-    setCraftId(null);
-  }
   /** Turn the globe to put a satellite in the middle, at the current zoom. */
   function centreGlobe(o: SkyObject) {
     const point = beneath(o.ecf!);
     setGlobeCamera((camera) => ({ ...camera, lat: point.lat, lon: point.lon }));
   }
   function select(o: SkyObject, center = false, showDetails = true) {
-    setPinnedStar(o.star?.source === "Gaia DR3" ? o.star : null);
-    setSelectedId(o.id);
-    setCraftId(null);
+    selection.selectObject(o);
     setQuery("");
     setSearchOpen(false);
     if (showDetails) setMobilePanel("object");
@@ -276,9 +267,7 @@ export default function App() {
   }
   /** Make a deep-space craft the selection, in place of any sky object, and show it in the explorer. */
   function selectCraft(id: string, showDetails = true) {
-    setSelectedId(null);
-    setPinnedStar(null);
-    setCraftId(id);
+    selection.selectCraft(id);
     if (showDetails) setMobilePanel("object");
   }
   /** A craft is only on the globe: turn it to see the craft side-on, far enough out to take it in. */
@@ -711,7 +700,7 @@ export default function App() {
                 // In the Telescope tab, phones stay on the globe so a second tap can slew.
                 select={controlPanel === "telescope" ? (o) => select(o, false, false) : (o) => select(o)}
                 onDoubleSelect={controlPanel === "telescope" ? (o) => sim.slew(o.ra, o.dec, o.id) : undefined}
-                onClear={clearSelection}
+                onClear={selection.clear}
                 telescope={tel}
                 aim={aiming ? aimAtSatellite : undefined}
                 deep={deepSpace}
